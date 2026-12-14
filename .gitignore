@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.venv/
+data/
+runs/
+# Upstream is fetched at the pinned commit; see README_EXPERIMENT2.md.
+upstream/
