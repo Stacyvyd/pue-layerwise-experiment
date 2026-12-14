@@ -1,0 +1,13 @@
+# Python 3.11; versions align with upstream torch 2.4.1.
+# torchvision was missing from upstream requirements; 0.19.1 pairs with torch 2.4.1.
+torch==2.4.1
+torchvision==0.19.1
+mlconfig==0.1.8
+torchensemble==0.2.0
+numpy==2.1.1
+pandas==2.2.3
+scipy==1.14.1
+scikit-learn==1.5.2
+matplotlib==3.9.2
+Pillow==10.4.0
+tqdm==4.65.0
