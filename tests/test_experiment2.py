@@ -69,6 +69,9 @@ class NumericalTests(unittest.TestCase):
         self.assertEqual(args.data_dir, ROOT / 'data')
         self.assertEqual(args.repo_dir, REPO)
         self.assertNotIn('--stage', parser().format_help())
+        self.assertFalse(args.run_uniform)
+        self.assertFalse(parser().parse_args(['--run-uniform', 'False']).run_uniform)
+        self.assertTrue(parser().parse_args(['--run-uniform', 'True']).run_uniform)
 
     def test_authors_resnet_hvp_and_41_blocks(self):
         # Load the actual architecture, without importing optional torchvision.
@@ -252,10 +255,51 @@ class NumericalTests(unittest.TestCase):
 class PipelineTests(unittest.TestCase):
     def invoke(self, output, *extra):
         result = subprocess.run([sys.executable, str(ROOT / 'run_experiment2.py'), '--smoke', '--device', 'cpu',
-                                 '--cert-etas', '.001', '--output-dir', str(output), *extra],
+                                 '--cert-etas', '.001', '--output-dir', str(output), '--run-uniform', 'True', *extra],
                                 cwd=ROOT, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
+
+    def test_skip_uniform_preserves_layerwise(self):
+        import csv
+        from experiment2.evaluation import comparison
+        # Checkpoints contain the authors' util.AverageMeter objects.
+        load_fixture(REPO, torch.device('cpu'))
+
+        with tempfile.TemporaryDirectory(prefix='pue-uniform-toggle-') as tmp:
+            full, only = Path(tmp) / 'full', Path(tmp) / 'layerwise_only'
+            self.invoke(full, '--run-uniform', 'True')
+            self.invoke(only, '--run-uniform', 'False')
+            for output in (full, only):
+                self.assertTrue(json.loads((output / 'run_status.json').read_text())['experiment_complete'])
+            for path in ('uniform', 'attacks/uniform', 'certification/uniform'):
+                self.assertFalse((only / path).exists(), path)
+            manifest = json.loads((only / 'manifest.json').read_text())
+            self.assertFalse(manifest['options']['run_uniform'])
+            self.assertEqual(manifest['stages']['uniform']['status'], 'skipped')
+            for branch in ('warmup', 'layerwise'):
+                a, b = load(full / branch / 'latest.pt'), load(only / branch / 'latest.pt')
+                for key in ('model_state_dict', 'optimizer_state_dict', 'scheduler_state_dict',
+                            'delta', 'rng', 'history', 'iterator'):
+                    self.assertTrue(equal_nested(a[key], b[key]), f'{branch}: {key}')
+            for filename in ('traces.csv', 'coefficients.json'):
+                self.assertEqual((full / 'sensitivity' / filename).read_bytes(),
+                                 (only / 'sensitivity' / filename).read_bytes())
+            for variant in ('clean', 'layerwise'):
+                a = load(full / 'attacks' / variant / 'seed_0/latest.pt')
+                b = load(only / 'attacks' / variant / 'seed_0/latest.pt')
+                for key in ('model_state_dict', 'optimizer_state_dict', 'scheduler_state_dict', 'history', 'rng'):
+                    self.assertTrue(equal_nested(a[key], b[key]), f'attacker {variant}: {key}')
+            a = json.loads((full / 'certification/layerwise/scores.json').read_text())
+            b = json.loads((only / 'certification/layerwise/scores.json').read_text())
+            self.assertEqual(a['scores_percent'], b['scores_percent'])
+            rows = list(csv.DictReader((only / 'comparison.csv').read_text().splitlines()))
+            self.assertEqual({r['variant'] for r in rows}, {'clean', 'layerwise'})
+
+            # Disabled Uniform must be omitted even if its files already exist.
+            comparison(full, run_uniform=False)
+            rows = list(csv.DictReader((full / 'comparison.csv').read_text().splitlines()))
+            self.assertNotIn('uniform', {r['variant'] for r in rows})
 
     def test_complete_pipeline_vs_pause_and_resume(self):
         with tempfile.TemporaryDirectory(prefix='pue-test-') as tmp:

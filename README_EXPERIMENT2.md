@@ -1,7 +1,7 @@
 # Experiment 2: запуск и результаты
 
 Программа за один запуск выполняет общий warm-up, расчёт чувствительности,
-генерацию Uniform и Layerwise PUE, обучение независимых атакующих моделей
+генерацию Layerwise PUE (Uniform включается через `--run-uniform True`), обучение независимых атакующих моделей
 и авторскую изотропную сертификацию.
 
 ## Подготовка
@@ -38,6 +38,7 @@ python -m pip install -r requirements-experiment2.txt
 ```bash
 python -u run_experiment2.py \
   --output-dir /path/to/results/experiment2 \
+  --run-uniform True \
   --probes 1024 \
   --sensitivity-samples 128 \
   --sensitivity-batch-size 32
@@ -60,6 +61,28 @@ CUDA-устройство процесса, выделенное серверо�
 Это также defaults. Коэффициенты рассчитываются один раз после warm-up.
 
 Остальные параметры необязательны: `python run_experiment2.py --help`.
+
+### Повторные эксперименты без Uniform
+
+По умолчанию `run_uniform=False`: генерация, атакующие модели и сертификация
+Uniform пропускаются. Для запуска обеих ветвей укажите `--run-uniform True`.
+Запуск без Uniform:
+
+```bash
+python -u run_experiment2.py \
+  --output-dir /path/to/results/new_layerwise \
+  --run-uniform False \
+  --probes 1024 --sensitivity-samples 128 --sensitivity-batch-size 32
+```
+
+`comparison.csv` содержит только результаты текущего запуска. При
+`run_uniform=True` в нём сравниваются обе ветви, при `False` результатов Uniform
+нет. Сравнение с Uniform из другого запуска выполняется отдельно.
+
+Warm-up, чувствительность, Layerwise и контрольная атака на чистых данных
+выполняются как прежде. RNG сбрасывается отдельно для каждого этапа и каждой
+оцениваемой модели; Layerwise восстанавливает состояние общего warm-up.
+Используйте новую папку `--output-dir` для каждого нового эксперимента.
 Другие пути задаются через `--data-dir` и `--repo-dir`; ресурсы — через
 `--device`, `--workers`, `--threads` и размеры батчей.
 Defaults: seed=0, ResNet18, атаки — seed 0 и 60 эпох,

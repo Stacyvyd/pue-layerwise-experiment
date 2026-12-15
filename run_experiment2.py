@@ -14,6 +14,14 @@ from experiment2.errors import Paused, GenerationLimitReached
 from pathlib import Path
 
 
+def boolean(value):
+    if isinstance(value, bool):
+        return value
+    if value.lower() in ('true', 'false'):
+        return value.lower() == 'true'
+    raise argparse.ArgumentTypeError('Expected True or False')
+
+
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--repo-dir', type=Path, default=Path(__file__).resolve().parent / 'certified-data-learnability')
@@ -26,6 +34,8 @@ def parser():
     p.add_argument('--workers', type=int, default=0, help='0 is required for exact iterator replay guarantee')
     p.add_argument('--threads', type=int, default=4)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--run-uniform', type=boolean, default=False,
+                   help='True/False: generate, attack and certify Uniform (default False)')
     p.add_argument('--train-batch-size', type=int, default=128)
     p.add_argument('--eval-batch-size', type=int, default=512)
     p.add_argument('--epsilon', type=float, default=8., help='Image perturbation L-infinity budget in pixel units (default 8/255); not parameter noise')
@@ -236,8 +246,14 @@ def run_experiment(args):
     if args.workers:
         logger.warning('workers>0: replay is intended for ToTensor, but exact worker/prefetch state is not guaranteed')
     stages = ['warmup', 'sensitivity', 'uniform', 'layerwise', 'attacks', 'certification']
+    if not args.run_uniform:
+        stages.remove('uniform')
+        manifest['stages']['uniform'] = dict(status='skipped', reason='run_uniform=False')
+        atomic_json(manifest, manifest_path)
     try:
         for stage in stages:
+            # Each stage starts independently; omitting Uniform consumes no
+            # random numbers from the subsequent Layerwise computation.
             seed_all(args.seed)
             manifest['stages'][stage] = dict(status='running', started=time.time())
             atomic_json(manifest, manifest_path)
@@ -261,7 +277,7 @@ def run_experiment(args):
     finally:
         stopping = sys.exc_info()[0] is not None
         try:
-            comparison(output)
+            comparison(output, run_uniform=args.run_uniform)
         except Exception:
             if not stopping:
                 raise

@@ -14,6 +14,10 @@ from experiment2.errors import Paused, GenerationLimitReached
 
 
 class ServerExitTests(unittest.TestCase):
+    def test_uniform_configuration_validation(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            entry.parser().parse_args(['--run-uniform', 'maybe'])
+
     def test_expected_stops_preserve_results_and_allow_download(self):
         for error, status in (
             (ValueError('Nonpositive trace'), 'failed'),
