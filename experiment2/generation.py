@@ -22,6 +22,10 @@ class WarmupComplete(Exception):
     pass
 
 
+class GenerationLimitReached(RuntimeError):
+    """Saved partial output; the original convergence criterion was not met."""
+
+
 class CycleHooks:
     def __init__(self, args, stage, directory, model, optimizer, scheduler,
                  checkpoint, signature, warmup_hash=None, rows=None):
@@ -107,6 +111,13 @@ class CycleHooks:
         if self.stage == 'warmup' and next_robust:
             self.snapshot(scope, 'warmup_complete')
             raise WarmupComplete()
+        if scope['epoch_count'] >= self.args.max_generation_cycles:
+            state = self.snapshot(scope, 'incomplete')
+            atomic_save(state['delta'], self.directory / 'partial_perturbation.pt')
+            atomic_save(state['model_state_dict'], self.directory / 'partial_surrogate.pt')
+            raise GenerationLimitReached(
+                f'{self.stage}: {scope["epoch_count"]} cycles reached the emergency cap; '
+                'partial delta and surrogate saved; evaluation will not run')
         limit = self.args.cycles_per_invocation
         if limit and scope['epoch_count'] - self.invocation_start_cycle >= limit:
             self.snapshot(scope, 'paused')
