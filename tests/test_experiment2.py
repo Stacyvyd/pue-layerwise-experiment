@@ -49,6 +49,17 @@ class ScalarClassifier(nn.Module):
 
 
 class NumericalTests(unittest.TestCase):
+    def test_cuda_uses_current_server_device(self):
+        from unittest.mock import patch
+        from run_experiment2 import resolve_device
+        with patch('torch.cuda.is_available', return_value=True), \
+             patch('torch.cuda.current_device', return_value=3), \
+             patch('torch.cuda.set_device') as select:
+            self.assertEqual(resolve_device('cuda'), torch.device('cuda:3'))
+            select.assert_called_with(torch.device('cuda:3'))
+            self.assertEqual(resolve_device('cuda:1'), torch.device('cuda:1'))
+            select.assert_called_with(torch.device('cuda:1'))
+
     def test_notebook_defaults(self):
         from run_experiment2 import parser
         args = parser().parse_args([])

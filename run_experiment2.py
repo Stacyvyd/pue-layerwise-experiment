@@ -149,6 +149,20 @@ def run_sensitivity(args, upstream, config, device, signature):
     return rows
 
 
+def resolve_device(name):
+    import torch
+    device = torch.device(name)
+    if device.type == 'cuda':
+        if not torch.cuda.is_available():
+            raise RuntimeError('CUDA unavailable; select --device cpu for CPU checks')
+        if device.index is None:
+            device = torch.device('cuda', torch.cuda.current_device())
+        torch.cuda.set_device(device)
+    elif device.type != 'cpu':
+        raise ValueError('Supported devices: cpu and cuda[:index]')
+    return device
+
+
 def main(argv=None):
     args = prepare(parser().parse_args(argv))
     import torch
@@ -160,15 +174,10 @@ def main(argv=None):
     if any(eta < 0 for eta in args.cert_etas):
         raise ValueError('eta must be nonnegative')
     torch.set_num_threads(args.threads)
-    device = torch.device(args.device)
+    device = resolve_device(args.device)
     if device.type == 'cuda':
-        if not torch.cuda.is_available():
-            raise RuntimeError('CUDA unavailable; select --device cpu for CPU checks')
-        torch.cuda.set_device(device)
         torch.backends.cudnn.benchmark = True
         torch.backends.cudnn.deterministic = True
-    elif device.type != 'cpu':
-        raise ValueError('Supported devices: cpu and cuda[:index]')
     if args.data_parallel and device.type != 'cuda':
         raise ValueError('DataParallel requires CUDA')
     if args.data_parallel and device.index not in (None, 0):
