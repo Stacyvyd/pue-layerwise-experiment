@@ -30,7 +30,7 @@ def evaluate(model, loader, device):
 
 def train_attackers(args, upstream, config, device, logger, output, signature):
     for seed in args.attack_seeds:
-        for variant in ('clean', 'uniform', 'layerwise'):
+        for variant in (('clean', 'uniform', 'layerwise') if args.run_uniform else ('clean', 'layerwise')):
             seed_all(seed)
             branch = Path(output) / variant
             if variant != 'clean' and load(branch / 'latest.pt')['status'] != 'complete':
@@ -118,7 +118,7 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
     model copy after every draw. Certification restarts from the branch surrogate.
     """
     certify = original_certifier(args.repo_dir, logger)
-    for variant in ('uniform', 'layerwise'):
+    for variant in (('uniform', 'layerwise') if args.run_uniform else ('layerwise',)):
         seed_all(args.seed)
         branch = Path(output) / variant
         ck = load(branch / 'latest.pt')
@@ -188,11 +188,13 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
                          elapsed_seconds=time.monotonic() - started, results=results), directory / 'metrics.json')
 
 
-def comparison(output, display=False):
+def comparison(output, display=False, *, run_uniform=True):
     import json
     output = Path(output)
     rows = []
     for variant in ('clean', 'uniform', 'layerwise'):
+        if variant == 'uniform' and not run_uniform:
+            continue
         gen_path = output / variant / 'metrics.json'
         gen = json.loads(gen_path.read_text()) if gen_path.exists() else {}
         cert_path = output / 'certification' / variant / 'metrics.json'
