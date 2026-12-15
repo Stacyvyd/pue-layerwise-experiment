@@ -1,5 +1,16 @@
 # Experiment 2: Layerwise Gaussian noise in PUE
 
+## Ветка blockwise-sensitivity (приоритет только для этой ветки)
+
+Чувствительности считать готовой layer_sensitivity_blockwise из ячейки 7
+tdii-girls-project-local-blockwise.ipynb. В предоставленном файле с названием
+tdii-girls-project-sensitivity_blockwise.ipynb содержится старая full-vector функция.
+Используются все блоки, направления с seed+l отдельно для каждого блока,
+повторяющиеся между батчами; HVP берётся только по параметрам этого блока.
+Default probes=128 (вместо 1024); samples=128 и batch=32 сохранены.
+Определение S_l, SE, коэффициенты и формат результатов неизменны.
+Проверка S_l > 2 SE остаётся диагностической, как в исходной ветке.
+
 ## Уточнения от 15 декабря 2026 (приоритет над старыми инструкциями запуска)
 
 Default cuda разрешать в torch.cuda.current_device(), выделенное окружением сервера;

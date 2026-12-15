@@ -43,7 +43,7 @@ def parser():
     p.add_argument('--cycles-per-invocation', type=int, default=0, help='Pause after this many additional cycles; 0 means no cap; pause is recorded in run_status.json')
     p.add_argument('--max-generation-cycles', type=int, default=1000,
                    help='Emergency total cycle cap per branch, including shared warm-up; incomplete status if not converged')
-    p.add_argument('--probes', type=int, default=1024)
+    p.add_argument('--probes', type=int, default=128)
     p.add_argument('--sensitivity-samples', type=int, default=128)
     p.add_argument('--sensitivity-batch-size', type=int, default=32)
     p.add_argument('--sensitivity-seed', type=int, default=2028)

@@ -1,4 +1,4 @@
-"""Hutchinson block traces adapted from the team's notebook, cell 6."""
+"""Blockwise Hutchinson, from tdii-girls-project-local-blockwise.ipynb, cell 7."""
 import math
 import warnings
 from contextlib import contextmanager
@@ -46,36 +46,43 @@ def analysis_mode(model):
 
 
 @torch.enable_grad()
-def layer_sensitivity(model, loader, probes=128, seed=0):
+def layer_sensitivity_blockwise(model, loader, probes=128, seed=0):
+    """Estimate Tr(H_ll) using layer-local Rademacher vectors and HVPs.
+
+    Notebook algorithm for ALL parameter blocks; preserve Experiment 2's state
+    isolation, shared/frozen parameter mapping and list-of-records interface.
+    """
     if probes < 2:
         raise ValueError('At least two probes are required for an SE estimate')
     model = unwrap(model)
     blocks, _ = parameter_blocks(model)
-    params = tuple(p for group in blocks.values() for p in group)
-    device = params[0].device
-    indices = torch.tensor([i for i, group in enumerate(blocks.values()) for _ in group], device=device)
+    device = next(model.parameters()).device
     scores = torch.zeros(probes, len(blocks), device=device, dtype=torch.float64)
     n = 0
     with analysis_mode(model):
         for images, labels in loader:
             images, labels = images.to(device), labels.to(device)
             loss = F.cross_entropy(model(images), labels, reduction='sum')
-            grads = torch.autograd.grad(loss, params, create_graph=True, allow_unused=True)
-            active = [(g, i) for i, g in enumerate(grads) if g is not None and g.requires_grad]
-            generator = torch.Generator(device=device).manual_seed(seed)
-            for k in range(probes):
-                z = tuple(torch.empty_like(p).bernoulli_(0.5, generator=generator).mul_(2).sub_(1)
-                          for p in params)
-                if active:
-                    hz = torch.autograd.grad(tuple(g for g, _ in active), params,
-                                             grad_outputs=tuple(z[i] for _, i in active),
-                                             retain_graph=k + 1 < probes, allow_unused=True)
-                else:
-                    hz = (None,) * len(params)
-                products = torch.stack([((v * h).double().sum() if h is not None
-                                         else torch.zeros((), device=device, dtype=torch.float64))
-                                        for v, h in zip(z, hz)])
-                scores[k].index_add_(0, indices, products)
+            for l, group in enumerate(blocks.values()):
+                params = tuple(group)
+                gradients = torch.autograd.grad(loss, params, create_graph=True,
+                                                retain_graph=True, allow_unused=True)
+                active = [(g, i) for i, g in enumerate(gradients) if g is not None and g.requires_grad]
+                # Exactly the notebook's per-layer stream, repeated across batches.
+                generator = torch.Generator(device=device).manual_seed(seed + l)
+                for k in range(probes):
+                    z = tuple(torch.empty_like(p).bernoulli_(0.5, generator=generator).mul_(2).sub_(1)
+                              for p in params)
+                    if active:
+                        hz = torch.autograd.grad(tuple(g for g, _ in active), params,
+                                                 grad_outputs=tuple(z[i] for _, i in active),
+                                                 retain_graph=True, allow_unused=True)
+                    else:
+                        hz = (None,) * len(params)
+                    scores[k, l] += sum((zi * hzi).sum(dtype=torch.float64)
+                                        for zi, hzi in zip(z, hz) if hzi is not None)
+                del gradients, active, hz, z
+            del loss
             n += labels.numel()
             print(f'Sensitivity: {n} images, {probes} probes', flush=True)
     if not n:
@@ -85,6 +92,10 @@ def layer_sensitivity(model, loader, probes=128, seed=0):
     errors = estimates.std(0, unbiased=True) / math.sqrt(probes)
     return [dict(layer=name, d_l=sum(p.numel() for p in group), S_l=float(means[i]), SE=float(errors[i]))
             for i, (name, group) in enumerate(blocks.items())]
+
+
+# Keep the existing orchestrator/import interface and output schema unchanged.
+layer_sensitivity = layer_sensitivity_blockwise
 
 
 def coefficients(rows):

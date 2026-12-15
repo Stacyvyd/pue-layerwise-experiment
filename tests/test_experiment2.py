@@ -64,7 +64,7 @@ class NumericalTests(unittest.TestCase):
         from run_experiment2 import parser
         args = parser().parse_args([])
         self.assertEqual(args.sensitivity_batch_size, 32)
-        self.assertEqual(args.probes, 1024)
+        self.assertEqual(args.probes, 128)
         self.assertEqual(args.sensitivity_samples, 128)
         self.assertEqual(args.data_dir, ROOT / 'data')
         self.assertEqual(args.repo_dir, REPO)
