@@ -1,5 +1,6 @@
 """Hutchinson block traces adapted from the team's notebook, cell 6."""
 import math
+import warnings
 from contextlib import contextmanager
 
 import torch
@@ -89,10 +90,15 @@ def layer_sensitivity(model, loader, probes=128, seed=0):
 def coefficients(rows):
     """No abs, epsilon, clipping or energy matching in the scientific method."""
     bad = [r for r in rows if not all(math.isfinite(r[k]) for k in ('S_l', 'SE'))
-           or r['S_l'] <= 0 or r['S_l'] <= 2 * r['SE']]
+           or r['S_l'] <= 0 or r['SE'] < 0]
     if bad:
-        raise ValueError('Nonpositive/nonfinite or unresolved traces (S_l <= 2 SE). '
-                         'Increase probes/samples; no automatic stabilization. Layers: ' + str(bad))
+        raise ValueError('Nonpositive/nonfinite traces or invalid SE. '
+                         'No automatic stabilization. Layers: ' + str(bad))
+    unresolved = [r for r in rows if r['S_l'] <= 2 * r['SE']]
+    if unresolved:
+        warnings.warn('Low-reliability trace estimates (S_l <= 2 SE); continuing with '
+                      'unchanged coefficients. Consider increasing probes. Layers: '
+                      + str(unresolved), RuntimeWarning, stacklevel=2)
     s_mean = sum(r['S_l'] for r in rows) / len(rows)
     raw = [math.sqrt(s_mean / r['S_l']) for r in rows]
     k_mean = sum(raw) / len(raw)

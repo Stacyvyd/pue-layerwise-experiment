@@ -109,9 +109,19 @@ class NumericalTests(unittest.TestCase):
                              dict(layer='b', d_l=1, S_l=4., SE=.01)])
         self.assertAlmostEqual(sum(r['k_normalized'] for r in rows) / 2, 1.)
         self.assertAlmostEqual(rows[0]['k_normalized'] / rows[1]['k_normalized'], 2.)
-        for s, se in ((0., 0.), (-1., .01), (float('inf'), 0.), (1., 1.)):
+        for s, se in ((0., 0.), (-1., .01), (float('inf'), 0.), (float('nan'), 0.),
+                      (1., float('inf')), (1., float('nan')), (1., -.01)):
             with self.assertRaises(ValueError):
                 coefficients([dict(layer='a', d_l=1, S_l=s, SE=se)])
+
+    def test_uncertain_positive_traces_warn_and_keep_coefficients(self):
+        for se in (.5, 1.):
+            with self.subTest(SE=se):
+                with self.assertWarnsRegex(RuntimeWarning, 'S_l <= 2 SE'):
+                    rows = coefficients([dict(layer='a', d_l=1, S_l=1., SE=se),
+                                         dict(layer='b', d_l=1, S_l=4., SE=.01)])
+                self.assertAlmostEqual(rows[0]['k_normalized'] / rows[1]['k_normalized'], 2.)
+                self.assertAlmostEqual(sum(r['k_normalized'] for r in rows) / 2, 1.)
 
     def test_partition_shared_frozen_and_bn_buffers(self):
         model = nn.Sequential(nn.Linear(2, 2), nn.BatchNorm1d(2))

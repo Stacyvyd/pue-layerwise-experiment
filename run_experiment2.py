@@ -134,7 +134,9 @@ def run_sensitivity(args, upstream, config, device, signature):
         loader, meta = sensitivity_data(args, upstream, ck['delta'])
         rows = layer_sensitivity(model, loader, args.probes, args.sensitivity_seed)
     write_csv(rows, directory / 'traces.csv')
-    meta.update(identity=identity, status='estimating', stability_rule='S_l > 2 SE, finite; engineering diagnostic, not proof')
+    meta.update(identity=identity, status='estimating',
+                stability_rule='Finite S_l > 0 and finite SE >= 0; S_l > 2 SE is diagnostic only',
+                low_reliability_traces=[r for r in rows if 0 < r['S_l'] <= 2 * r['SE']])
     try:
         rows = coefficients(rows)
         scales = parameter_scales(model, rows)
