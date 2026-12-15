@@ -45,7 +45,6 @@ def parser():
     p.add_argument('--attack-seeds', type=int, nargs='+', default=[0])
     p.add_argument('--attack-epochs', type=int, default=60)
     p.add_argument('--attack-epochs-per-invocation', type=int, default=0)
-    p.add_argument('--cert-draws-per-invocation', type=int, default=0)
     p.add_argument('--cert-N', type=int, default=1000)
     p.add_argument('--cert-q', type=float, default=.9)
     p.add_argument('--cert-sigma', type=float, default=.25)
@@ -74,8 +73,8 @@ def prepare(args):
                  'attack_epochs', 'cert_N', 'turn_on_robust')
     if any(getattr(args, name) < 1 for name in positives) or args.probes < 2:
         raise ValueError('Counts must be positive; probes must be >= 2')
-    if (args.workers < 0 or min(args.cycles_per_invocation, args.attack_epochs_per_invocation,
-                               args.cert_draws_per_invocation) < 0 or not 0 < args.train_portion < 1):
+    if (args.workers < 0 or min(args.cycles_per_invocation, args.attack_epochs_per_invocation) < 0
+            or not 0 < args.train_portion < 1):
         raise ValueError('Invalid workers, cycle budget or train portion')
     if not 0 < args.cert_q < 1 or args.cert_sigma <= 0 or args.robust_noise_step <= 0:
         raise ValueError('Invalid certification probability/noise or robust noise step')

@@ -114,8 +114,8 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
     """Original isotropic draws, add/subtract arithmetic, test drop_last and k.
 
     Only the CLI/device/serialization wrapper is new. certify() is extracted
-    unmodified from the pinned source. A checkpoint after each draw preserves
-    add/subtract roundoff rather than replacing it with exact parameter copies.
+    unmodified from the source. Save only measured scores and metadata, not a
+    model copy after every draw. Certification restarts from the branch surrogate.
     """
     certify = original_certifier(args.repo_dir, logger)
     for variant in ('uniform', 'layerwise'):
@@ -126,13 +126,10 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
             raise RuntimeError(f'Cannot certify incomplete {variant} generation')
         directory = Path(output) / 'certification' / variant
         directory.mkdir(parents=True, exist_ok=True)
-        path = directory / 'latest.pt'
+        path = directory / 'scores.json'
         identity = dict(variant=variant, N=args.cert_N, q=args.cert_q,
                         sigma=args.cert_sigma, confidence=.99, etas=args.cert_etas,
                         implementation='unmodified upstream certify(); isotropic Gaussian; test_drop_last=True')
-        state = load(path) if path.exists() else None
-        if state and state['identity'] != identity:
-            raise ValueError('Certification checkpoint metadata differ')
         generator = upstream.dataset.DatasetGenerator(
             train_batch_size=args.train_batch_size, eval_batch_size=args.eval_batch_size,
             train_data_type='CIFAR10', test_data_type='CIFAR10',
@@ -152,18 +149,13 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
         scheduler.load_state_dict(ck['scheduler_state_dict'])
         base = evaluate(model, test_loader, device)
         scores = []
-        if state:
-            model.load_state_dict(state['model_state_dict'])
-            scores = state['scores']
-            restore_rng(state['rng'])
         wrapped = torch.nn.DataParallel(model) if args.data_parallel else model
         wrapped.eval()
         started = time.monotonic()
-        elapsed = state['elapsed_seconds'] if state else 0.
-        start_draw = len(scores)
+        atomic_json(dict(identity=identity, status='running', scores_percent=[], completed_draws=0), path)
         # Новые временные шумы весов измеряют распределение accuracy вокруг surrogate
         # для авторского сертификата; модель и delta здесь уже не обучаются.
-        for draw in range(start_draw, args.cert_N):
+        for draw in range(args.cert_N):
             noise = {}
             for name, param in wrapped.named_parameters():
                 gaussian = torch.randn_like(param.data)
@@ -179,13 +171,9 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
             scores.append(float(accuracy_sum / len(test_loader)))
             for name, param in wrapped.named_parameters():
                 param.data = param.data - noise[name]
-            atomic_save(dict(identity=identity, model_state_dict=model.state_dict(), scores=scores,
-                             rng=rng_state(), elapsed_seconds=elapsed + time.monotonic() - started), path)
+            atomic_json(dict(identity=identity, status='running', scores_percent=scores,
+                             completed_draws=len(scores), elapsed_seconds=time.monotonic() - started), path)
             logger.info('Certification %s draw %s/%s accuracy=%.4f', variant, draw + 1, args.cert_N, scores[-1])
-            if (args.cert_draws_per_invocation and draw + 1 < args.cert_N
-                    and draw + 1 - start_draw >= args.cert_draws_per_invocation):
-                from .generation import Paused
-                raise Paused(f'Certification {variant}: draw budget reached')
         ordered = sorted(scores)
         results = []
         for eta in args.cert_etas:
@@ -194,8 +182,10 @@ def certify_branches(args, upstream, config, device, logger, output, signature):
                                 index=None if k == -1 else k,
                                 certified_learnability_percent=None if k == -1 else ordered[k]))
         atomic_json(dict(identity=identity, status='complete', scores_percent=scores,
+                         completed_draws=len(scores), elapsed_seconds=time.monotonic() - started), path)
+        atomic_json(dict(identity=identity, status='complete', scores_percent=scores,
                          base_accuracy=base['accuracy'], test_samples=base['samples'],
-                         elapsed_seconds=load(path)['elapsed_seconds'], results=results), directory / 'metrics.json')
+                         elapsed_seconds=time.monotonic() - started, results=results), directory / 'metrics.json')
 
 
 def comparison(output, display=False):

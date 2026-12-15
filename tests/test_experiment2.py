@@ -242,8 +242,7 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(self.invoke(continuous).returncode, 0)
             pauses = 0
             while True:
-                extra = ['--cycles-per-invocation', '1', '--attack-epochs-per-invocation', '1',
-                         '--cert-draws-per-invocation', '1']
+                extra = ['--cycles-per-invocation', '1', '--attack-epochs-per-invocation', '1']
                 if pauses:
                     extra.append('--resume')
                 result = self.invoke(resumed, *extra)
@@ -251,7 +250,7 @@ class PipelineTests(unittest.TestCase):
                     break
                 pauses += 1
                 self.assertLess(pauses, 12)
-            self.assertGreaterEqual(pauses, 7)
+            self.assertGreaterEqual(pauses, 5)
             for branch in ('warmup', 'uniform', 'layerwise'):
                 a, b = load(continuous / branch / 'latest.pt'), load(resumed / branch / 'latest.pt')
                 for key in ('model_state_dict', 'optimizer_state_dict', 'scheduler_state_dict', 'delta', 'rng', 'history'):
@@ -268,10 +267,11 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(equal_nested(initial[0], initial[1]))
             self.assertTrue(equal_nested(initial[0], initial[2]))
             for variant in ('uniform', 'layerwise'):
-                a = load(continuous / 'certification' / variant / 'latest.pt')
-                b = load(resumed / 'certification' / variant / 'latest.pt')
-                for key in ('model_state_dict', 'scores', 'rng'):
-                    self.assertTrue(equal_nested(a[key], b[key]), f'cert {variant}: {key}')
+                a = json.loads((continuous / 'certification' / variant / 'scores.json').read_text())
+                b = json.loads((resumed / 'certification' / variant / 'scores.json').read_text())
+                self.assertEqual(a['scores_percent'], b['scores_percent'])
+                self.assertEqual(b['status'], 'complete')
+                self.assertFalse((resumed / 'certification' / variant / 'latest.pt').exists())
             self.assertTrue((resumed / 'comparison.csv').exists())
             for variant in ('clean', 'uniform', 'layerwise'):
                 metrics = json.loads((resumed / 'attacks' / variant / 'seed_0/metrics.json').read_text())
