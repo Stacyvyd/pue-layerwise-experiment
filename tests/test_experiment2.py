@@ -254,7 +254,7 @@ class PipelineTests(unittest.TestCase):
         result = subprocess.run([sys.executable, str(ROOT / 'run_experiment2.py'), '--smoke', '--device', 'cpu',
                                  '--cert-etas', '.001', '--output-dir', str(output), *extra],
                                 cwd=ROOT, text=True, capture_output=True)
-        self.assertIn(result.returncode, (0, 75), result.stdout + result.stderr)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result
 
     def test_complete_pipeline_vs_pause_and_resume(self):
@@ -267,8 +267,10 @@ class PipelineTests(unittest.TestCase):
                 if pauses:
                     extra.append('--resume')
                 result = self.invoke(resumed, *extra)
-                if result.returncode == 0:
+                status = json.loads((resumed / 'run_status.json').read_text())['status']
+                if status == 'complete':
                     break
+                self.assertEqual(status, 'paused', result.stdout + result.stderr)
                 pauses += 1
                 self.assertLess(pauses, 12)
             self.assertGreaterEqual(pauses, 5)

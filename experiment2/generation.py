@@ -14,16 +14,11 @@ from .state import (ReplayIterator, atomic_json, atomic_save, load,
 from .upstream_adapter import bind_generation
 
 
-class Paused(RuntimeError):
-    """A budget pause is resumable and is never a successful completed stage."""
+from .errors import Paused, GenerationLimitReached
 
 
 class WarmupComplete(Exception):
     pass
-
-
-class GenerationLimitReached(RuntimeError):
-    """Saved partial output; the original convergence criterion was not met."""
 
 
 class CycleHooks:

@@ -8,6 +8,9 @@ import os
 import platform
 import sys
 import time
+import traceback
+
+from experiment2.errors import Paused, GenerationLimitReached
 from pathlib import Path
 
 
@@ -37,9 +40,9 @@ def parser():
     p.add_argument('--avgtimes', type=int, default=10, help='Team notebook value; upstream CLI default is 100')
     p.add_argument('--avgtimes-perturb', type=int, default=1, help='Team notebook value; upstream default is 10')
     p.add_argument('--random-start', action='store_true')
-    p.add_argument('--cycles-per-invocation', type=int, default=0, help='Pause after this many additional cycles; 0 means no cap; exit 75 on pause')
+    p.add_argument('--cycles-per-invocation', type=int, default=0, help='Pause after this many additional cycles; 0 means no cap; pause is recorded in run_status.json')
     p.add_argument('--max-generation-cycles', type=int, default=1000,
-                   help='Emergency total cycle cap per branch, including shared warm-up; exit 2 if not converged')
+                   help='Emergency total cycle cap per branch, including shared warm-up; incomplete status if not converged')
     p.add_argument('--probes', type=int, default=1024)
     p.add_argument('--sensitivity-samples', type=int, default=128)
     p.add_argument('--sensitivity-batch-size', type=int, default=32)
@@ -167,13 +170,13 @@ def resolve_device(name):
     return device
 
 
-def main(argv=None):
-    args = prepare(parser().parse_args(argv))
+def run_experiment(args):
+    args = prepare(args)
     import torch
     from experiment2.state import atomic_json, seed_all
     from experiment2.upstream_adapter import verify_repository, load_upstream, emit_patch, UPSTREAM_SHA
     from experiment2.evaluation import train_attackers, certify_branches, comparison, ETAS
-    from experiment2.generation import run_generation, Paused, GenerationLimitReached
+    from experiment2.generation import run_generation
     args.cert_etas = args.cert_etas if args.cert_etas is not None else ETAS
     if any(eta < 0 for eta in args.cert_etas):
         raise ValueError('eta must be nonnegative')
@@ -256,13 +259,46 @@ def main(argv=None):
             manifest['stages'][stage].update(status='complete', finished=time.time())
             atomic_json(manifest, manifest_path)
     finally:
-        comparison(output)
+        stopping = sys.exc_info()[0] is not None
+        try:
+            comparison(output)
+        except Exception:
+            if not stopping:
+                raise
+            logger.exception('Could not write comparison.csv; preserving original stage error')
+
+
+def write_run_status(output, **fields):
+    # Keep error reporting usable even when torch or other dependencies cannot load.
+    output.mkdir(parents=True, exist_ok=True)
+    path = output / 'run_status.json'
+    temporary = path.with_suffix('.json.tmp')
+    temporary.write_text(json.dumps(dict(updated=time.time(), **fields), indent=2) + '\n')
+    temporary.replace(path)
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    output = args.output_dir.resolve()
+    write_run_status(output, status='running', experiment_complete=False)
+    try:
+        run_experiment(args)
+    except Exception as exc:
+        expected = isinstance(exc, (ValueError, RuntimeError, FloatingPointError))
+        status = ('paused' if isinstance(exc, Paused) else
+                  'incomplete' if isinstance(exc, GenerationLimitReached) else 'failed')
+        exit_code = 0 if expected else 1
+        write_run_status(output, status=status, experiment_complete=False,
+                         expected_stop=expected, exit_code=exit_code,
+                         error_type=type(exc).__name__, error=str(exc),
+                         traceback=traceback.format_exc())
+        print(f'{status}: {type(exc).__name__}: {exc}\n'
+              f'Experiment is NOT complete. Saved results and diagnostics: {output}',
+              file=sys.stderr, flush=True)
+        return exit_code
+    write_run_status(output, status='complete', experiment_complete=True, exit_code=0)
+    return 0
 
 
 if __name__ == '__main__':
-    try:
-        main()
-    except Exception as exc:
-        from experiment2.generation import Paused, GenerationLimitReached
-        print(f'{type(exc).__name__}: {exc}', file=sys.stderr, flush=True)
-        sys.exit(2 if isinstance(exc, GenerationLimitReached) else (75 if isinstance(exc, Paused) else 1))
+    sys.exit(main())

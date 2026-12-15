@@ -141,7 +141,7 @@ objective. В upstream нет единой L для всех мест: обуч�
 ## Карта новых файлов
 
 - `run_experiment2.py`: `prepare`, `run_sensitivity`, `main` — CLI, этапы,
-  signatures, manifest, диагностические exit codes.
+  signatures, manifest, run_status.json и коды выхода для серверной выгрузки.
 - `experiment2/upstream_adapter.py`: `verify_repository`, `function_source`,
   `generation_source`, `scaled_source`, `bind_generation`, `original_certifier` —
   проверка источника и минимальная адаптация. Реальный diff сохраняется в run.
