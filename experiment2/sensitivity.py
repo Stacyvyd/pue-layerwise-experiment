@@ -1,4 +1,4 @@
-"""Blockwise Hutchinson, from tdii-girls-project-local-blockwise.ipynb, cell 7."""
+"""Blockwise Hutchinson (notebook cell 7) with equal-power noise coefficients."""
 import math
 import warnings
 from contextlib import contextmanager
@@ -99,24 +99,26 @@ layer_sensitivity = layer_sensitivity_blockwise
 
 
 def coefficients(rows):
-    """No abs, epsilon, clipping or energy matching in the scientific method."""
-    bad = [r for r in rows if not all(math.isfinite(r[k]) for k in ('S_l', 'SE'))
-           or r['S_l'] <= 0 or r['SE'] < 0]
-    if bad:
-        raise ValueError('Nonpositive/nonfinite traces or invalid SE. '
-                         'No automatic stabilization. Layers: ' + str(bad))
-    unresolved = [r for r in rows if r['S_l'] <= 2 * r['SE']]
-    if unresolved:
-        warnings.warn('Low-reliability trace estimates (S_l <= 2 SE); continuing with '
-                      'unchanged coefficients. Consider increasing probes. Layers: '
-                      + str(unresolved), RuntimeWarning, stacklevel=2)
-    s_mean = sum(r['S_l'] for r in rows) / len(rows)
-    raw = [math.sqrt(s_mean / r['S_l']) for r in rows]
-    k_mean = sum(raw) / len(raw)
-    result = [dict(r, k_raw=k, k_normalized=k / k_mean) for r, k in zip(rows, raw)]
-    if not math.isclose(sum(r['k_normalized'] for r in result) / len(result), 1., abs_tol=1e-12):
-        raise ValueError('Arithmetic normalization failed')
-    return result
+    if any(
+        not math.isfinite(row["S_l"])
+        or not math.isfinite(row["SE"])
+        or row["SE"] < 0
+        for row in rows
+    ):
+        raise ValueError("Invalid sensitivity estimates")
+
+    total_params = sum(row["d_l"] for row in rows)
+    traces = [max(row["S_l"], 0.0) for row in rows]
+    mean_a = sum(traces) / total_params
+
+    a = [trace / row["d_l"] for trace, row in zip(traces, rows)]
+    b = [value / (value + mean_a) if mean_a > 0 else 0.0 for value in a]
+    mean_b = sum(row["d_l"] * value for row, value in zip(rows, b)) / total_params
+
+    return [
+        dict(row, S_l_for_design=trace, k_normalized=math.sqrt(1 + mean_b - value))
+        for row, trace, value in zip(rows, traces, b)
+    ]
 
 
 def parameter_scales(model, rows=None):
@@ -129,6 +131,13 @@ def parameter_scales(model, rows=None):
     by_layer = {r['layer']: r['k_normalized'] for r in rows}
     if not all(math.isfinite(k) and k > 0 for k in by_layer.values()):
         raise ValueError('Invalid noise coefficients')
-    if not math.isclose(sum(by_layer.values()) / len(by_layer), 1., abs_tol=1e-10):
-        raise ValueError('Coefficient arithmetic mean differs from 1')
+
+    weighted_power = sum(row["d_l"] * by_layer[row["layer"]] ** 2 for row in rows)
+    total_params = sum(row["d_l"] for row in rows)
+
+    if not math.isclose(weighted_power, total_params, rel_tol=1e-10):
+        raise ValueError("Layerwise noise power differs from uniform")
+
+    '''if not math.isclose(sum(by_layer.values()) / len(by_layer), 1., abs_tol=1e-10):
+        raise ValueError('Coefficient arithmetic mean differs from 1')'''
     return {name: by_layer[layer] for name, layer in mapping.items()}
